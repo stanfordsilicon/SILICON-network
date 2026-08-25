@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SILICON Network — 3D Globe</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;1,9..144,500&family=IBM+Plex+Mono:wght@400;500&display=swap');
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:#000;color:#eef0f4;font-family:'IBM Plex Mono',monospace;overflow:hidden;}
+  #app{position:relative;width:100vw;height:100vh;}
+  #globeViz{position:absolute; inset:0;}
+
+  header{
+    position:absolute; top:26px; left:30px; z-index:500; pointer-events:none;
+  }
+  header .eyebrow{
+    font-size:10.5px; letter-spacing:.2em; text-transform:uppercase; font-weight:500;
+    color:#6b7280; margin:0 0 8px 0;
+  }
+  header h1{
+    font-family:'Fraunces', serif; font-weight:500; font-style:italic; font-size:clamp(22px,3vw,32px);
+    margin:0; color:#eef0f4;
+  }
+  header .hint{ margin-top:8px; font-size:10.5px; color:#6b7280; letter-spacing:.03em; }
+
+  #modeSwitch{
+    position:absolute; top:28px; right:30px; z-index:600;
+    display:flex; gap:2px; background:rgba(12,14,18,0.75); border:1px solid rgba(238,240,244,0.1);
+    border-radius:20px; padding:3px;
+  }
+  #modeSwitch button{
+    font-family:'IBM Plex Mono',monospace; font-size:10.5px; letter-spacing:.04em;
+    background:transparent; border:none; color:#8b96a5; padding:7px 14px; border-radius:16px;
+    cursor:pointer; transition:all .15s ease;
+  }
+  #modeSwitch button.active{ background:#eef0f4; color:#0c0e12; }
+
+  #footer{
+    position:absolute; bottom:24px; left:30px; right:30px; z-index:500; pointer-events:none;
+    display:flex; justify-content:space-between; align-items:flex-end;
+  }
+  #legend{ display:flex; gap:22px; flex-wrap:wrap; font-size:10.5px; pointer-events:auto; }
+  #legend .item{ display:flex; align-items:center; gap:7px; color:#c3c8d0; cursor:default; }
+  #legend .sw{ width:6px; height:6px; border-radius:50%; flex:none; box-shadow:0 0 6px currentColor; }
+  #stats{ text-align:right; font-size:10.5px; color:#6b7280; }
+  #stats b{ color:#eef0f4; font-family:'Fraunces', serif; font-size:17px; font-weight:600; margin-right:5px; }
+
+  #spotlight{
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-56%) scale(0.94);
+    z-index:550; pointer-events:none; text-align:center; opacity:0;
+    transition: opacity .5s ease, transform .5s ease;
+  }
+  #spotlight.show{ opacity:1; transform:translate(-50%,-56%) scale(1); }
+  #spotlight .sp-name{
+    font-family:'Fraunces', serif; font-weight:600; font-style:italic; font-size:clamp(24px,4vw,40px);
+    color:#eef0f4; text-shadow:0 4px 24px rgba(0,0,0,0.6);
+  }
+  #spotlight .sp-sector{
+    margin-top:6px; font-size:11px; letter-spacing:.12em; text-transform:uppercase; font-weight:600;
+    text-shadow:0 2px 12px rgba(0,0,0,0.6);
+  }
+  #spotlight .sp-meta{
+    margin-top:8px; font-size:12px; letter-spacing:.04em; color:#c3c8d0;
+    text-shadow:0 2px 12px rgba(0,0,0,0.6);
+  }
+  #spotlight .sp-meta b{ color:#f0c866; }
+
+  .globe-tip{
+    font-family:'IBM Plex Mono', monospace; background:#0c0e12; color:#eef0f4;
+    border-radius:2px; padding:7px 10px; font-size:11.5px; box-shadow:0 8px 20px rgba(0,0,0,0.55);
+    pointer-events:none;
+  }
+  .globe-tip .t-country{ font-family:'Fraunces', serif; font-weight:600; font-size:13px; }
+  .globe-tip .t-sub{ color:#8b96a5; font-size:10px; margin-top:2px; }
+
+  #panel{
+    position:absolute; top:0; right:0; height:100%; width:340px; max-width:88vw; z-index:600;
+    background:#0c0e12; border-left:1px solid rgba(238,240,244,0.08);
+    box-shadow:-20px 0 50px rgba(0,0,0,0.55);
+    transform:translateX(100%); transition:transform .28s cubic-bezier(0.2,0.9,0.3,1.05);
+    overflow-y:auto; padding:22px 22px 30px 22px;
+  }
+  #panel.open{ transform:translateX(0); }
+  #panel .close{
+    position:absolute; top:14px; right:16px; background:none; border:none; color:#6b7280;
+    font-size:20px; cursor:pointer; line-height:1; font-family:'IBM Plex Mono',monospace;
+  }
+  #panel .close:hover{ color:#eef0f4; }
+  #panel .kicker{ font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:#6b7280; margin:0 0 4px 0; }
+  #panel h3{
+    font-family:'Fraunces', serif; font-size:22px; font-weight:600; margin:0 0 14px 0; color:#eef0f4;
+    border-bottom:1px solid rgba(238,240,244,0.1); padding-bottom:12px;
+  }
+  #panel .person{ padding:10px 0; border-bottom:1px solid rgba(238,240,244,0.08); }
+  #panel .person:last-child{ border-bottom:none; }
+  #panel .person .p-name{ font-family:'Fraunces', serif; font-weight:600; font-size:14px; color:#eef0f4; display:flex; align-items:baseline; gap:6px; }
+  #panel .person .p-lead{ font-size:9.5px; letter-spacing:.05em; color:#f0c866; }
+  #panel .person .p-lang{ font-size:12px; color:#8b96a5; margin-top:3px; font-style:italic; }
+  #panel .person .p-meta{ display:flex; align-items:center; gap:9px; margin-top:6px; flex-wrap:wrap; }
+  #panel .person .p-tech{ display:inline-flex; align-items:center; gap:5px; font-size:11px; color:#c3c8d0; }
+  #panel .person .p-cohort{ font-size:10.5px; color:#6b7280; }
+  #panel .person .dot2{ width:6px; height:6px; border-radius:50%; flex:none; }
+
+  @media (max-width: 640px){
+    header{ left:16px; top:16px; }
+    #modeSwitch{ right:16px; top:16px; }
+    #footer{ left:16px; right:16px; bottom:16px; flex-direction:column; align-items:flex-start; gap:10px; }
+    #stats{ text-align:left; }
+    #panel{ width:100vw; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="globeViz"></div>
+  <header>
+    <h1>SILICON Network</h1>
+    <p class="hint" id="hintText">Watching · switch to Interact to spin and click</p>
+  </header>
+  <div id="modeSwitch">
+    <button id="btnAmbient" class="active">Watch</button>
+    <button id="btnInteract">Interact</button>
+  </div>
+  <div id="spotlight">
+    <div class="sp-name" id="spName"></div>
+    <div class="sp-sector" id="spSector"></div>
+    <div class="sp-meta" id="spMeta"></div>
+  </div>
+  <div id="footer">
+    <div id="legend"></div>
+    <div id="stats"></div>
+  </div>
+  <div id="panel">
+    <button class="close" id="panelClose">&times;</button>
+    <div id="panelBody"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/globe.gl"></script>
+<script>
+const COUNTRY_DATA = [{"country": "Ghana", "lat": 7.95, "lng": -1.02, "count": 21, "tech": {"CLDR": 15, "Type Design": 2, "UX": 4}, "people": [{"name": "Sadik Shahadu", "lead": true, "language": "Dagbani", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Amina Alhassan", "lead": false, "language": "Dagbani", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Musah Fuseini", "lead": false, "language": "Dagbani", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Huniah Tetteh", "lead": true, "language": "Ga", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "H.E Nuumo Tsawe Otromé II (Christopher Tetteh Annang )", "lead": false, "language": "Ga", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Maurice Sowah Nee-Okpey", "lead": false, "language": "Ga", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Jonathan Amarh Boedorh", "lead": false, "language": "Ga", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Jonathan Tanihu", "lead": true, "language": "Dangme", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Stephen John Nyorngmor", "lead": false, "language": "Dangme", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Raymond Teye Akrobettoe", "lead": false, "language": "Dangme", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Ishmael Boafo", "lead": false, "language": "Dangme", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Nutifafa Feyi-Adjei", "lead": true, "language": "Ewe", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Avunyra Joseph", "lead": false, "language": "Ewe", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Christian Zogli", "lead": false, "language": "Ewe", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Nelson Ade", "lead": false, "language": "Ewe", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Simon Charwey", "lead": false, "language": "Dañgme", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Dr Chan Yeh Practitioners (2025)", "cohort_group": "Dr Chan Yeh Practitioners"}, {"name": "Fiifi Dzansi", "lead": false, "language": "Ghanaian colloquialisms, Latin script expansion", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Richard Maayir", "lead": false, "language": "English, Twi, Dagaare", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Vincent Osim", "lead": false, "language": "Dangme", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Francisca Amoawah Benyarku", "lead": false, "language": "Dwang, Dompo, Akan", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Sadik Shahadu", "lead": false, "language": "English, Dagbani", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"DFI": 15, "Dr Chan Yeh Practitioners": 1, "Knuth Bigelow Incubator": 1, "Knuth Bigelow Incubator UX": 4}}, {"country": "Cote d'Ivoire", "lat": 7.54, "lng": -5.55, "count": 16, "tech": {"CLDR": 16}, "people": [{"name": "Adoua Kouassi", "lead": true, "language": "Bron", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "LOUA Kouassi Cyrille", "lead": false, "language": "Bron", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Yeboua Kouassi", "lead": false, "language": "Bron", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "ADOU Kouabenan Felix", "lead": false, "language": "Bron", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dr. Yao Nguetta", "lead": true, "language": "Anyin", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Assoma Kobena Arsene", "lead": false, "language": "Anyin", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Kassi Koffi Toussaint", "lead": false, "language": "Anyin", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dr (M.C) KAKOU Foba Antoine", "lead": false, "language": "Anyin", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Kouassi Yao Barthélemy", "lead": true, "language": "Baoulé", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dr YAO Koffi Alfred", "lead": false, "language": "Baoulé", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Kamenan Gnamian Marius-J", "lead": false, "language": "Baoulé", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Matthias Kouamé-Tanoh", "lead": false, "language": "Baoulé", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Kone Gnieyomi Sarra Azza Katitio", "lead": true, "language": "Dioula", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dr KONATE Yaya", "lead": false, "language": "Dioula", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Sambou Sissoko", "lead": false, "language": "Dioula", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dr. Djibril Soum", "lead": false, "language": "Dioula", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 16}}, {"country": "Nigeria", "lat": 9.08, "lng": 8.68, "count": 14, "tech": {"CLDR": 8, "Type Design": 3, "UX": 3}, "people": [{"name": "Dr Jones Gilbert Ijoh Ayuwo", "lead": true, "language": "Obolo", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Charles Urang", "lead": false, "language": "Obolo", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Christiana Edeh", "lead": false, "language": "Obolo", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Rogers Edeh", "lead": false, "language": "Obolo", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Abba Bello Kanwa", "lead": true, "language": "Hausa", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Haruna Sani Yahya", "lead": false, "language": "Hausa", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Tasi'u Jibril", "lead": false, "language": "Hausa", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Ali Mazila", "lead": false, "language": "Hausa", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Ashley Stewart", "lead": false, "language": "Uli & Nsibidi", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Damilola Adeduro", "lead": false, "language": "Not specified (general African typefaces)", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Roqeebat Abdulwahab S.", "lead": false, "language": "African languages", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Ibekwe Jennifer Ogochukwu", "lead": false, "language": "African Languages", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Emuobonuvie Maria Ajiboye", "lead": false, "language": "Urhobo", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Lauretta Enang", "lead": false, "language": "African Languages, Mbembe", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"DFI": 8, "Knuth Bigelow Incubator": 3, "Knuth Bigelow Incubator UX": 3}}, {"country": "United States", "lat": 39.83, "lng": -98.58, "count": 12, "tech": {"NLP": 1, "Type Design": 3, "Other": 2, "UX": 6}, "people": [{"name": "Milind Agarwal", "lead": false, "language": "American & Indian low-resource languages", "technology": "NLP", "tech_group": "NLP", "cohort": "Dr Chan Yeh Practitioners (2025)", "cohort_group": "Dr Chan Yeh Practitioners"}, {"name": "Kourosh Beigpour", "lead": false, "language": "Laki", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Dr Chan Yeh Practitioners (2025)", "cohort_group": "Dr Chan Yeh Practitioners"}, {"name": "Neil Patel", "lead": false, "language": "right-to-left writing systems like Adlam and N'ko", "technology": "Foundational technology", "tech_group": "Other", "cohort": "Dr Chan Yeh Practitioners (2026)", "cohort_group": "Dr Chan Yeh Practitioners"}, {"name": "Mark Jamra", "lead": false, "language": "right-to-left writing systems like Adlam and N'ko", "technology": "Foundational technology", "tech_group": "Other", "cohort": "Dr Chan Yeh Practitioners (2026)", "cohort_group": "Dr Chan Yeh Practitioners"}, {"name": "Neebinnauzhik \"Neebin\" Southall", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Maulika K Hegde", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Hali Dardar", "lead": false, "language": "Uma, English", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Hana Moreno-Lane", "lead": false, "language": "Spanish, English, Korean", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Joel Max Southall", "lead": false, "language": "Ojibwe", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Jordan Williams", "lead": false, "language": "", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Sherry He", "lead": false, "language": "Mongolian", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "John Hatton", "lead": false, "language": "", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Dr Chan Yeh Practitioners": 4, "Knuth Bigelow Incubator": 2, "Knuth Bigelow Incubator UX": 6}}, {"country": "Zimbabwe", "lat": -19.02, "lng": 29.15, "count": 11, "tech": {"CLDR": 8, "Type Design": 2, "UX": 1}, "people": [{"name": "Christine Nyoni", "lead": true, "language": "Ndebele", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Banele Ndlovu", "lead": false, "language": "Ndebele", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Nakai James", "lead": false, "language": "Ndebele", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Freeman Bakani Tshuma", "lead": false, "language": "Ndebele", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Progress Sithole", "lead": true, "language": "Shona", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Ashley Nyamukondiwa", "lead": false, "language": "Shona", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dorothy Tumbo", "lead": false, "language": "Shona", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Trust Denzel Nyarumwe", "lead": false, "language": "Shona", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Osmond Tshuma", "lead": false, "language": "Kinyarwanda (Umwero script), Northern Ndebele (Isiko script)", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Taurai Valerie Mtake", "lead": false, "language": "chiShona & Ndebele/Nguni (Isibheqe/Ditema script)", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Freeman Bakani Tshuma", "lead": false, "language": "English, Ndebele", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"DFI": 8, "Knuth Bigelow Incubator": 2, "Knuth Bigelow Incubator UX": 1}}, {"country": "Madagascar", "lat": -18.77, "lng": 46.87, "count": 7, "tech": {"CLDR": 3, "Type Design": 3, "UX": 1}, "people": [{"name": "Mamisoa Raveloaritiana", "lead": true, "language": "Malagasy", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dr. Idah Razafindrakoto", "lead": false, "language": "Malagasy", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "RASAMIMANANA Ny Toavina", "lead": false, "language": "Malagasy", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Jazz Rabibisoa Andriana Vonirina", "lead": false, "language": "Malagasy", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Fabrice Raheriniaina", "lead": false, "language": "Malagasy", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Nirina Fenitra", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Rasamimanana Ny Toavina", "lead": false, "language": "Malagasy", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"DFI": 3, "Knuth Bigelow Incubator": 3, "Knuth Bigelow Incubator UX": 1}}, {"country": "India", "lat": 20.59, "lng": 78.96, "count": 7, "tech": {"Type Design": 4, "UX": 3}, "people": [{"name": "James Shehzada Murthy", "lead": false, "language": "Indic scripts (multi-script focus)", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "K. Sargam", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Aditi Balakrishnan Nair", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Vinay Narasimhamurthy", "lead": false, "language": "Kannada", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Abu Mahmud Abdullah Barbhuiya", "lead": false, "language": "Sylheti", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Imran Hasan", "lead": false, "language": "Siloti", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}, {"name": "Hercules Singh Munda", "lead": false, "language": "", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Knuth Bigelow Incubator": 4, "Knuth Bigelow Incubator UX": 3}}, {"country": "Sierra Leone", "lat": 8.46, "lng": -11.78, "count": 5, "tech": {"CLDR": 4, "UX": 1}, "people": [{"name": "Frederica Teknikio", "lead": true, "language": "Krio", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Kristine Peltz", "lead": false, "language": "Krio", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Michelle Washington", "lead": false, "language": "Krio", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Lynette Kayie", "lead": false, "language": "Krio", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Gibrilla Kamara", "lead": false, "language": "", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"DFI": 4, "Knuth Bigelow Incubator UX": 1}}, {"country": "Mauritius", "lat": -20.35, "lng": 57.55, "count": 5, "tech": {"CLDR": 5}, "people": [{"name": "Ameerah Arjanee", "lead": true, "language": "Kreol Morisien", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Yannick Bosquet", "lead": false, "language": "Kreol Morisien", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Francesca Stephanette Ducasse", "lead": false, "language": "Kreol Morisien", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Kimberly Oxide", "lead": false, "language": "Kreol Morisien", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Christina Meetoo", "lead": false, "language": "Kreol Morisien", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 5}}, {"country": "Mexico", "lat": 23.63, "lng": -102.55, "count": 5, "tech": {"Type Design": 4, "UX": 1}, "people": [{"name": "Dafne Martínez", "lead": false, "language": "Latin America (multiple Indigenous languages)", "technology": "Type Design + Platform", "tech_group": "Type Design", "cohort": "Dr Chan Yeh Practitioners (2026)", "cohort_group": "Dr Chan Yeh Practitioners"}, {"name": "Sandra García", "lead": false, "language": "Latin America (multiple Indigenous languages)", "technology": "Type Design + Platform", "tech_group": "Type Design", "cohort": "Dr Chan Yeh Practitioners (2026)", "cohort_group": "Dr Chan Yeh Practitioners"}, {"name": "Sandra Valeria Morales Cortés", "lead": false, "language": "Náhuatl", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Eduardo T. Lopez", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "René Oswaldo González Pizarro", "lead": false, "language": "", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Dr Chan Yeh Practitioners": 2, "Knuth Bigelow Incubator": 2, "Knuth Bigelow Incubator UX": 1}}, {"country": "Ethiopia", "lat": 9.15, "lng": 40.49, "count": 4, "tech": {"CLDR": 4}, "people": [{"name": "Moti Gurmessa", "lead": true, "language": "Oromo", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Belay Ashagire Yeshaneh", "lead": false, "language": "Oromo", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Birhanu Asefa Sime", "lead": false, "language": "Oromo", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dinka Fayisa Wolde", "lead": false, "language": "Oromo", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 4}}, {"country": "Benin", "lat": 9.31, "lng": 2.32, "count": 4, "tech": {"CLDR": 4}, "people": [{"name": "Houètèhou C. Franck HOUNSA", "lead": true, "language": "Fon/Fongbe", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Sessou Christophe", "lead": false, "language": "Fon/Fongbe", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dognon Gerardine Imelda", "lead": false, "language": "Fon/Fongbe", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Dossou Mahugnon Rébéca", "lead": false, "language": "Fon/Fongbe", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 4}}, {"country": "Rwanda", "lat": -1.94, "lng": 29.87, "count": 4, "tech": {"CLDR": 4}, "people": [{"name": "Sharon Umwali", "lead": true, "language": "Kinyarwanda", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Nestor Irabaruta", "lead": false, "language": "Kinyarwanda", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Timothee Mwizihire", "lead": false, "language": "Kinyarwanda", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Jean Bosco Habineza", "lead": false, "language": "Kinyarwanda", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 4}}, {"country": "Morocco", "lat": 31.79, "lng": -7.09, "count": 4, "tech": {"CLDR": 4}, "people": [{"name": "Naceur Jabouja", "lead": false, "language": "Standard Moroccan Tamazight", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Brahim Essaidi", "lead": false, "language": "Standard Moroccan Tamazight", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Yassine Aït-El-Mouden", "lead": false, "language": "Standard Moroccan Tamazight", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Abdelouahed Boutbagha", "lead": false, "language": "Standard Moroccan Tamazight", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 4}}, {"country": "Cameroon", "lat": 7.37, "lng": 12.35, "count": 4, "tech": {"CLDR": 3, "UX": 1}, "people": [{"name": "Angèle Engome Essome", "lead": false, "language": "Duàlà", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Emmanuel Longue", "lead": false, "language": "Duàlà", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Melissa Ebako", "lead": false, "language": "Duàlà", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Mballa Roseline Fleur", "lead": false, "language": "Itón, Gumba, Bamvəlë, Kòlò", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"DFI": 3, "Knuth Bigelow Incubator UX": 1}}, {"country": "South Africa", "lat": -30.56, "lng": 22.94, "count": 4, "tech": {"Other": 2, "Type Design": 1, "UX": 1}, "people": [{"name": "Roshni Gokool", "lead": false, "language": "Isizulu", "technology": "Medical terminology platform (classify as \"others\")", "tech_group": "Other", "cohort": "Dr Chan Yeh Practitioners (2026)", "cohort_group": "Dr Chan Yeh Practitioners"}, {"name": "Njabulo Hadebe", "lead": false, "language": "Isizulu", "technology": "Medical terminology platform (classify as \"others\")", "tech_group": "Other", "cohort": "Dr Chan Yeh Practitioners (2026)", "cohort_group": "Dr Chan Yeh Practitioners"}, {"name": "Keabetswe Disemelo", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Keabetswe Motshodi Disemelo", "lead": false, "language": "African Languages", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Dr Chan Yeh Practitioners": 2, "Knuth Bigelow Incubator": 1, "Knuth Bigelow Incubator UX": 1}}, {"country": "Myanmar", "lat": 21.92, "lng": 95.96, "count": 4, "tech": {"Type Design": 4}, "people": [{"name": "Htet Aung Khine", "lead": false, "language": "Burmese", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Theingi Thann", "lead": false, "language": "Burmese", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Thurein Tint", "lead": false, "language": "Burmese", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Yan Naing Oo", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 4}}, {"country": "Burkina Faso", "lat": 12.24, "lng": -1.56, "count": 3, "tech": {"CLDR": 3}, "people": [{"name": "Issiaka Ouedraogo", "lead": true, "language": "Mossi (Moore)", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Robert Kiswendsida Kabore", "lead": false, "language": "Mossi (Moore)", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Déliwendé Sawadogo", "lead": false, "language": "Mossi (Moore)", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 3}}, {"country": "Senegal", "lat": 14.5, "lng": -14.45, "count": 3, "tech": {"CLDR": 3}, "people": [{"name": "Gavin Assane Gaye", "lead": true, "language": "Wolof", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Gorgui Diouf Thiokane", "lead": false, "language": "Wolof", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "El hadji Ibrahima Diago", "lead": false, "language": "Wolof", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 3}}, {"country": "Botswana", "lat": -22.33, "lng": 24.68, "count": 3, "tech": {"CLDR": 3}, "people": [{"name": "Keabetswe Disemelo", "lead": false, "language": "Setswana", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Keith Phetlhe", "lead": false, "language": "Setswana", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Phomolo Katonto", "lead": false, "language": "Setswana", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 3}}, {"country": "The Gambia", "lat": 13.44, "lng": -15.31, "count": 3, "tech": {"CLDR": 3}, "people": [{"name": "Harriet Gaye", "lead": false, "language": "Mandinka", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Isatou Joof", "lead": false, "language": "Mandinka", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}, {"name": "Demba Bah", "lead": false, "language": "Mandinka", "technology": "CLDR", "tech_group": "CLDR", "cohort": "DFI (2026)", "cohort_group": "DFI"}], "cohorts": {"DFI": 3}}, {"country": "Indonesia", "lat": -0.79, "lng": 113.92, "count": 3, "tech": {"Type Design": 3}, "people": [{"name": "Bemby Bantara Narendra", "lead": false, "language": "Balinese", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Rivo Dwi Adriansyah", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Dimas Nirwan", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 3}}, {"country": "Brazil", "lat": -14.24, "lng": -51.93, "count": 3, "tech": {"Type Design": 3}, "people": [{"name": "Luca Fornitani Pinhanez", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Lucas Melo", "lead": false, "language": "Brazilian indigenous languages", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Evandro Lins", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 3}}, {"country": "Pakistan", "lat": 30.38, "lng": 69.35, "count": 2, "tech": {"Type Design": 2}, "people": [{"name": "Hareem Farrukh Khan", "lead": false, "language": "Urdu", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Luluwa Lokhandwala", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 2}}, {"country": "Canada", "lat": 56.13, "lng": -106.35, "count": 2, "tech": {"Type Design": 1, "UX": 1}, "people": [{"name": "Lydia Prince", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}, {"name": "Avishta Seeras", "lead": false, "language": "African Languages", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Knuth Bigelow Incubator": 1, "Knuth Bigelow Incubator UX": 1}}, {"country": "Switzerland", "lat": 46.82, "lng": 8.23, "count": 1, "tech": {"NLP": 1}, "people": [{"name": "Sina Ahmadi", "lead": false, "language": "Middle eastern languages such as Mazanderani, Gilaki, Talysh, Zazaki, Hawrami, Southern Kurdish, Laki, Luri", "technology": "NLP", "tech_group": "NLP", "cohort": "Dr Chan Yeh Practitioners (2025)", "cohort_group": "Dr Chan Yeh Practitioners"}], "cohorts": {"Dr Chan Yeh Practitioners": 1}}, {"country": "Ukraine", "lat": 48.38, "lng": 31.17, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Kateryna Korolevtseva", "lead": false, "language": "Ukrainian", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Dr Chan Yeh Practitioners (2025)", "cohort_group": "Dr Chan Yeh Practitioners"}], "cohorts": {"Dr Chan Yeh Practitioners": 1}}, {"country": "Palestine", "lat": 31.95, "lng": 35.23, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Abdulrahman Hashlamon", "lead": false, "language": "Arabic script", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Mozambique", "lat": -18.67, "lng": 35.53, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Aboubakar Bin", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Iraq", "lat": 33.22, "lng": 43.68, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Amal Haitham", "lead": false, "language": "Arabic (Thuluth, Naskh scripts)", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Thailand", "lat": 15.87, "lng": 100.99, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Areerat Worawongwasu", "lead": false, "language": "Mon", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "France", "lat": 46.23, "lng": 2.21, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Darlene Tchuinda Douni", "lead": false, "language": "Bamum", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Lebanon", "lat": 33.85, "lng": 35.86, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Nour Zahabi", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Iran", "lat": 32.43, "lng": 53.69, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Shirin Maleki", "lead": false, "language": "Persian", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Egypt", "lat": 26.82, "lng": 30.8, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Zahra Ahmed", "lead": false, "language": "Arabic", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2025)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Philippines", "lat": 12.88, "lng": 121.77, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Gillian Jaramillo", "lead": false, "language": "Filipino cultural identity/motifs", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Argentina", "lat": -38.42, "lng": -63.62, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Constanza Gualdoni", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Germany", "lat": 51.17, "lng": 10.45, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Carolina Giovagnoli", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Laos", "lat": 19.86, "lng": 102.5, "count": 1, "tech": {"Type Design": 1}, "people": [{"name": "Toukk Sinthavong", "lead": false, "language": "Not specified", "technology": "Type Design", "tech_group": "Type Design", "cohort": "Knuth Bigelow Incubator (2026)", "cohort_group": "Knuth Bigelow Incubator"}], "cohorts": {"Knuth Bigelow Incubator": 1}}, {"country": "Bangladesh", "lat": 23.68, "lng": 90.36, "count": 1, "tech": {"UX": 1}, "people": [{"name": "Abu Sayeed", "lead": false, "language": "English, Sylheti", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Knuth Bigelow Incubator UX": 1}}, {"country": "Peru", "lat": -9.19, "lng": -75.02, "count": 1, "tech": {"UX": 1}, "people": [{"name": "Elwin Huaman", "lead": false, "language": "Quechua", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Knuth Bigelow Incubator UX": 1}}, {"country": "Uganda", "lat": 1.37, "lng": 32.29, "count": 1, "tech": {"UX": 1}, "people": [{"name": "Kyamanywa John", "lead": false, "language": "African Languages, Vanuma", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Knuth Bigelow Incubator UX": 1}}, {"country": "Mongolia", "lat": 46.86, "lng": 103.85, "count": 1, "tech": {"UX": 1}, "people": [{"name": "Natso Baatarkhuu", "lead": false, "language": "Mongolian", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Knuth Bigelow Incubator UX": 1}}, {"country": "China", "lat": 35.86, "lng": 104.2, "count": 1, "tech": {"UX": 1}, "people": [{"name": "Yulha Lhawa", "lead": false, "language": "Khroskyabs, Tibetan", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Knuth Bigelow Incubator UX": 1}}, {"country": "Bolivia", "lat": -16.29, "lng": -63.59, "count": 1, "tech": {"UX": 1}, "people": [{"name": "Nicaela León Coico", "lead": false, "language": "Quechua", "technology": "UX", "tech_group": "UX", "cohort": "Knuth Bigelow Incubator UX (2026)", "cohort_group": "Knuth Bigelow Incubator UX"}], "cohorts": {"Knuth Bigelow Incubator UX": 1}}];
+
+const INTERN_DATA_RAW = [{"location": "California", "lat": 38.5816, "lng": -121.4944, "count": 8, "years": {"2025": 1, "2026": 7}, "people": [{"name": "Alyssa Hoang", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}, {"name": "Leonardo Perez", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}, {"name": "Anastasha Gunuwan", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}, {"name": "Dawson Brej", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}, {"name": "Hui Ying", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}, {"name": "Jed Greenwald", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}, {"name": "Ashley Mujica-Pinto", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}, {"name": "Sriya Neti", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}]}, {"location": "Paris, France", "lat": 48.8566, "lng": 2.3522, "count": 4, "years": {"2025": 2, "2026": 2}, "people": [{"name": "Chijioke Mgbahurike", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}, {"name": "Nicole Tong", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}, {"name": "Faith", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}, {"name": "Merve Ondogan", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}]}, {"location": "Maryland", "lat": 38.9784, "lng": -76.4922, "count": 2, "years": {"2024": 1, "2025": 1}, "people": [{"name": "Helena Aytenfisu", "technology": "foundational technologies", "cohort": "SILICON intern 2024", "year": "2024"}, {"name": "Samantha Leventis", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}]}, {"location": "Morocco", "lat": 31.7917, "lng": -7.0926, "count": 1, "years": {"2024": 1}, "people": [{"name": "Maroua Bezzaoui", "technology": "foundational technologies", "cohort": "SILICON intern 2024", "year": "2024"}]}, {"location": "Pennsylvania", "lat": 40.2732, "lng": -76.8867, "count": 1, "years": {"2024": 1}, "people": [{"name": "Emiyare Ikwut-Ukwa", "technology": "foundational technologies", "cohort": "SILICON intern 2024", "year": "2024"}]}, {"location": "Amazonia, Brazil", "lat": -3.4653, "lng": -62.2159, "count": 1, "years": {"2024": 1}, "people": [{"name": "Samuel Minev-Benzecry", "technology": "foundational technologies", "cohort": "SILICON intern 2024", "year": "2024"}]}, {"location": "New York", "lat": 42.6526, "lng": -73.7562, "count": 1, "years": {"2025": 1}, "people": [{"name": "Tyler Abernethy", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}]}, {"location": "Minnesota", "lat": 44.9537, "lng": -93.09, "count": 1, "years": {"2025": 1}, "people": [{"name": "Daniel Argento", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}]}, {"location": "Peru", "lat": -9.19, "lng": -75.0152, "count": 1, "years": {"2025": 1}, "people": [{"name": "Mathias Becerra-Sanchez", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}]}, {"location": "Nevada", "lat": 39.1638, "lng": -119.7674, "count": 1, "years": {"2025": 1}, "people": [{"name": "Diana Bernabe", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}]}, {"location": "Hawaii", "lat": 21.3069, "lng": -157.8583, "count": 1, "years": {"2025": 1}, "people": [{"name": "Christian Roy", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}]}, {"location": "Georgia", "lat": 33.749, "lng": -84.388, "count": 1, "years": {"2025": 1}, "people": [{"name": "Neev Seedani", "technology": "foundational technologies", "cohort": "SILICON intern 2025", "year": "2025"}]}, {"location": "Kathmandu, Nepal", "lat": 27.7172, "lng": 85.324, "count": 1, "years": {"2026": 1}, "people": [{"name": "Bishishta Acharya", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}]}, {"location": "Manila, Philippines", "lat": 14.5995, "lng": 120.9842, "count": 1, "years": {"2026": 1}, "people": [{"name": "Sandrene Sy", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}]}, {"location": "Leiderdorp, Netherlands", "lat": 52.1601, "lng": 4.5389, "count": 1, "years": {"2026": 1}, "people": [{"name": "Kuo Kuo Li", "technology": "foundational technologies", "cohort": "SILICON intern 2026", "year": "2026"}]}];
+
+// normalize interns into the same shape as COUNTRY_DATA, tagged with their own cohort
+const INTERN_DATA = INTERN_DATA_RAW.map(d => ({
+  country: d.location,
+  lat: d.lat,
+  lng: d.lng,
+  count: d.count,
+  cohorts: { "SILICON Intern": d.count },
+  people: d.people.map(p => ({
+    name: p.name,
+    lead: false,
+    language: '',
+    technology: p.technology,
+    cohort: p.cohort,
+    cohort_group: "SILICON Intern"
+  }))
+}));
+
+const ALL_DATA = COUNTRY_DATA.concat(INTERN_DATA);
+
+const COHORT_COLORS = {
+  "DFI": "#f0906a",
+  "Dr Chan Yeh Practitioners": "#57d8c4",
+  "Knuth Bigelow Incubator": "#f0c866",
+  "Knuth Bigelow Incubator UX": "#b6a4f5",
+  "SILICON Intern": "#6cc3f5",
+  "Other": "#7a8593"
+};
+
+function dominant(counts){
+  let best = null, bestN = -1;
+  for (const k in counts){ if (counts[k] > bestN){ bestN = counts[k]; best = k; } }
+  return best;
+}
+
+function isUnspecified(s){
+  return !s || /not specified/i.test(s);
+}
+
+// k-nearest-neighbor graph per cohort (denser and longer-reaching than a spanning tree)
+function knnEdges(points, k){
+  const n = points.length;
+  const edgeSet = new Set();
+  const edges = [];
+  for (let i = 0; i < n; i++){
+    const dists = [];
+    for (let j = 0; j < n; j++){
+      if (i === j) continue;
+      const dLat = points[i].lat - points[j].lat, dLng = points[i].lng - points[j].lng;
+      dists.push([Math.sqrt(dLat*dLat + dLng*dLng), j]);
+    }
+    dists.sort((a,b) => a[0] - b[0]);
+    for (let m = 0; m < Math.min(k, dists.length); m++){
+      const j = dists[m][1];
+      const key = i < j ? `${i}-${j}` : `${j}-${i}`;
+      if (!edgeSet.has(key)){
+        edgeSet.add(key);
+        edges.push([i, j]);
+      }
+    }
+  }
+  return edges;
+}
+
+const byCohort = {};
+ALL_DATA.forEach(d => {
+  Object.keys(d.cohorts).forEach(cg => {
+    if (!byCohort[cg]) byCohort[cg] = [];
+    byCohort[cg].push({ lat: d.lat, lng: d.lng, country: d.country });
+  });
+});
+
+const arcsData = [];
+Object.entries(byCohort).forEach(([cg, pts]) => {
+  const edges = knnEdges(pts, 3);
+  const color = COHORT_COLORS[cg] || '#999';
+  edges.forEach(([i, j]) => {
+    arcsData.push({
+      startLat: pts[i].lat, startLng: pts[i].lng,
+      endLat: pts[j].lat, endLng: pts[j].lng,
+      color
+    });
+  });
+});
+
+const pointsData = ALL_DATA.map(d => ({
+  lat: d.lat, lng: d.lng, country: d.country, count: d.count,
+  cohorts: d.cohorts, people: d.people,
+  color: COHORT_COLORS[dominant(d.cohorts)] || '#999'
+}));
+
+// flat list of every individual fellow, for the Watch-mode spotlight cycle
+const flatPeople = [];
+ALL_DATA.forEach(d => {
+  d.people.forEach(p => {
+    flatPeople.push({ ...p, country: d.country, lat: d.lat, lng: d.lng });
+  });
+});
+// shuffled in place so the spotlight order isn't grouped by country
+function shuffle(arr){
+  for (let i = arr.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+shuffle(flatPeople);
+
+const panel = document.getElementById('panel');
+const panelBody = document.getElementById('panelBody');
+document.getElementById('panelClose').addEventListener('click', () => panel.classList.remove('open'));
+
+function openPanel(d){
+  const peopleSorted = d.people.slice().sort((a,b) => (b.lead - a.lead));
+  const rosterHtml = peopleSorted.map(p => {
+    const cc = COHORT_COLORS[p.cohort_group] || '#999';
+    const langHtml = isUnspecified(p.language) ? '' : `<div class="p-lang">${p.language}</div>`;
+    return `
+      <div class="person">
+        <div class="p-name">${p.name}${p.lead ? '<span class="p-lead">LEAD</span>' : ''}</div>
+        ${langHtml}
+        <div class="p-meta">
+          <span class="p-tech"><span class="dot2" style="background:${cc}"></span>${p.technology}</span>
+          <span class="p-cohort">${p.cohort}</span>
+        </div>
+      </div>`;
+  }).join('');
+  panelBody.innerHTML = `
+    <div class="kicker">${d.count} fellow${d.count>1?'s':''}</div>
+    <h3>${d.country}</h3>
+    ${rosterHtml}
+  `;
+  panel.classList.add('open');
+}
+
+const globe = Globe()
+  (document.getElementById('globeViz'))
+  .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-night.jpg')
+  .bumpImageUrl('https://unpkg.com/three-globe/example/img/earth-topology.png')
+  .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
+  .atmosphereColor('#a9c3ff')
+  .atmosphereAltitude(0.28)
+  .pointsData(pointsData)
+  .pointLat('lat').pointLng('lng')
+  .pointColor('color')
+  .pointAltitude(0.012)
+  .pointRadius(0.62)
+  .pointResolution(16)
+  .pointLabel(d => {
+    const summary = Object.entries(d.cohorts).sort((a,b)=>b[1]-a[1]).map(([k,v]) => `${k} ${v}`).join(' · ');
+    return `<div class="globe-tip"><div class="t-country">${d.country} · ${d.count}</div><div class="t-sub">${summary}</div></div>`;
+  })
+  .onPointClick(d => { if (mode === 'interact') openPanel(d); })
+  .onPointHover(d => {
+    document.getElementById('globeViz').style.cursor = (mode === 'interact' && d) ? 'pointer' : 'grab';
+  })
+  .arcsData([])
+  .arcStartLat('startLat').arcStartLng('startLng')
+  .arcEndLat('endLat').arcEndLng('endLng')
+  .arcColor('color')
+  .arcStroke(0.32)
+  .arcDashLength(0.35)
+  .arcDashGap(1.6)
+  .arcDashInitialGap(() => Math.random() * 6)
+  .arcDashAnimateTime(3400)
+  .arcAltitude(0.06)
+  .arcAltitudeAutoScale(false)
+  .arcCircularResolution(96)
+  .ringsData([])
+  .ringColor(() => t => `rgba(240,200,102,${1 - t})`)
+  .ringMaxRadius(6)
+  .ringPropagationSpeed(1.6)
+  .ringRepeatPeriod(1400)
+  .width(window.innerWidth)
+  .height(window.innerHeight);
+
+window.addEventListener('resize', () => {
+  globe.width(window.innerWidth).height(window.innerHeight);
+});
+
+document.getElementById('legend').innerHTML = Object.entries(COHORT_COLORS).filter(([k])=>k!=='Other').map(([k,c]) =>
+  `<div class="item"><span class="sw" style="background:${c}; color:${c};"></span>${k}</div>`
+).join('');
+
+const totalPeople = ALL_DATA.reduce((a,b) => a + b.count, 0);
+document.getElementById('stats').innerHTML =
+  `<b>${ALL_DATA.length}</b>locations &nbsp;·&nbsp; <b>${totalPeople}</b>fellows`;
+
+// ---------- mode switching: Watch (ambient, no interaction) vs Interact ----------
+let mode = 'watch';
+
+const SPOT_HOLD_MS = 10000; // every fellow stays fully visible for exactly this long
+const SPOT_FADE_MS = 500;   // must match the #spotlight opacity transition in the CSS
+
+let spotlightTimer = null;         // ends the current hold and advances
+let spotlightRevealTimeout = null; // reveals the next name once the fade-out finishes
+let spotlightQueue = [];           // remaining fellows in this pass; refilled when empty
+let currentPerson = null;
+let holdStartedAt = 0;             // when the current fellow became visible
+const spotlightEl = document.getElementById('spotlight');
+const spNameEl = document.getElementById('spName');
+const spSectorEl = document.getElementById('spSector');
+const spMetaEl = document.getElementById('spMeta');
+const btnAmbient = document.getElementById('btnAmbient');
+const btnInteract = document.getElementById('btnInteract');
+const hintText = document.getElementById('hintText');
+
+function stopSpotlightTimers(){
+  clearTimeout(spotlightTimer);
+  clearTimeout(spotlightRevealTimeout);
+  spotlightTimer = null;
+  spotlightRevealTimeout = null;
+}
+
+// Draw from a queue rather than an index: every fellow is shown exactly once per
+// pass, then the list is reshuffled for the next pass.
+function takeNextPerson(){
+  if (!spotlightQueue.length){
+    spotlightQueue = shuffle(flatPeople.slice());
+    const last = spotlightQueue.length - 1;
+    // don't repeat the same fellow across the pass boundary
+    if (last > 0 && spotlightQueue[last] === currentPerson){
+      [spotlightQueue[0], spotlightQueue[last]] = [spotlightQueue[last], spotlightQueue[0]];
+    }
+  }
+  return spotlightQueue.pop();
+}
+
+// Put `p` on screen and hold it for the full SPOT_HOLD_MS before advancing.
+function revealPerson(p){
+  if (mode !== 'watch') return;
+  currentPerson = p;
+  spNameEl.textContent = p.name.replace(/\s*\(LEAD\)\s*$/, '');
+  spSectorEl.textContent = p.cohort_group;
+  spSectorEl.style.color = COHORT_COLORS[p.cohort_group] || '#f0c866';
+  const langPart = isUnspecified(p.language) ? '' : `${p.language} &nbsp;·&nbsp; `;
+  spMetaEl.innerHTML = `<b>${p.country}</b> &nbsp;·&nbsp; ${langPart}${p.technology}`;
+  spotlightEl.classList.add('show');
+  globe.ringsData([{ lat: p.lat, lng: p.lng }]);
+  globe.pointOfView({ lat: p.lat, lng: p.lng, altitude: 1.9 }, 1800);
+
+  holdStartedAt = performance.now();
+  scheduleAdvance();
+}
+
+// Hold for SPOT_HOLD_MS of real elapsed time. Re-arming a single timeout (rather
+// than a repeating interval) means a throttled or backgrounded tab can only ever
+// make a name linger longer — it can never queue up a backlog that then flushes as
+// a burst of names, which is what made the cycle look glitchy.
+function scheduleAdvance(){
+  clearTimeout(spotlightTimer);
+  const remaining = Math.max(0, SPOT_HOLD_MS - (performance.now() - holdStartedAt));
+  spotlightTimer = setTimeout(() => {
+    if (mode !== 'watch') return;
+    // if the timer came back early, hold the remainder instead of cutting the turn short
+    if (SPOT_HOLD_MS - (performance.now() - holdStartedAt) > 16){ scheduleAdvance(); return; }
+    nextSpotlight();
+  }, remaining);
+}
+
+// Advance to the next fellow: fade the current name all the way out first, so the
+// text is only ever swapped while the element is invisible.
+function nextSpotlight(){
+  if (mode !== 'watch') return;
+  const p = takeNextPerson();
+  const wasShown = spotlightEl.classList.contains('show');
+
+  stopSpotlightTimers();
+  spotlightEl.classList.remove('show');
+  globe.ringsData([]);
+
+  if (!wasShown){ revealPerson(p); return; }
+  spotlightRevealTimeout = setTimeout(() => revealPerson(p), SPOT_FADE_MS);
+}
+
+// A tab that regains focus may have had its hold timer throttled well past 10s.
+// Re-arm from the elapsed time so the pending turn ends promptly instead of
+// waiting out a stale throttled timer.
+document.addEventListener('visibilitychange', () => {
+  if (mode === 'watch' && !document.hidden && currentPerson) scheduleAdvance();
+});
+
+function startWatch(){
+  mode = 'watch';
+  btnAmbient.classList.add('active');
+  btnInteract.classList.remove('active');
+  hintText.textContent = 'Watching · switch to Interact to spin and click';
+  panel.classList.remove('open');
+
+  globe.controls().autoRotate = false; // camera is driven by spotlight fly-to instead
+  globe.controls().enabled = false;
+  globe.arcsData(arcsData);
+
+  stopSpotlightTimers(); // clicking Watch while already watching must not stack a second cycle
+  nextSpotlight();
+}
+
+function startInteract(){
+  mode = 'interact';
+  btnInteract.classList.add('active');
+  btnAmbient.classList.remove('active');
+  hintText.textContent = 'Drag to spin · click a point for the roster';
+
+  stopSpotlightTimers();
+  spotlightEl.classList.remove('show');
+  globe.ringsData([]);
+  globe.arcsData([]);
+  globe.controls().enabled = true;
+  globe.controls().autoRotate = false;
+}
+
+btnAmbient.addEventListener('click', startWatch);
+btnInteract.addEventListener('click', startInteract);
+
+startWatch();
+</script>
+</body>
+</html>
