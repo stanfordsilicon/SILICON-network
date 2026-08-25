@@ -2,13 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SILICON Network — 3D Globe</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;1,9..144,500&family=IBM+Plex+Mono:wght@400;500&display=swap');
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;background:#000;color:#eef0f4;font-family:'IBM Plex Mono',monospace;overflow:hidden;}
   #app{position:relative;width:100vw;height:100vh;}
-  #globeViz{position:absolute; inset:0;}
+  /* dvh keeps the canvas steady while mobile browsers show/hide their URL bar */
+  @supports (height: 100dvh){ #app{height:100dvh;} }
+  #globeViz{position:absolute; inset:0; touch-action:none;}
 
   header{
     position:absolute; top:26px; left:30px; z-index:500; pointer-events:none;
@@ -42,6 +45,12 @@
   #legend{ display:flex; gap:22px; flex-wrap:wrap; font-size:10.5px; pointer-events:auto; }
   #legend .item{ display:flex; align-items:center; gap:7px; color:#c3c8d0; cursor:default; }
   #legend .sw{ width:6px; height:6px; border-radius:50%; flex:none; box-shadow:0 0 6px currentColor; }
+  #legend .note{ color:#6b7280; }
+  /* miniature of a layered dot: a pale ring with a darker core */
+  #legend .sw-stack{ position:relative; width:10px; height:10px; flex:none; }
+  #legend .sw-stack i{ position:absolute; border-radius:50%; }
+  #legend .sw-stack i:first-child{ inset:0; background:#7a8593; }
+  #legend .sw-stack i:last-child{ inset:3px; background:#c3c8d0; }
   #stats{ text-align:right; font-size:10.5px; color:#6b7280; }
   #stats b{ color:#eef0f4; font-family:'Fraunces', serif; font-size:17px; font-weight:600; margin-right:5px; }
 
@@ -49,29 +58,36 @@
     position:absolute; top:50%; left:50%; transform:translate(-50%,-56%) scale(0.94);
     z-index:550; pointer-events:none; text-align:center; opacity:0;
     transition: opacity .5s ease, transform .5s ease;
+    /* soft scrim: the daylight globe is bright, so the text needs its own backdrop */
+    padding:34px 56px;
+    background:radial-gradient(ellipse 58% 62% at 50% 50%,
+      rgba(8,11,18,0.82) 0%, rgba(8,11,18,0.62) 42%, rgba(8,11,18,0) 78%);
   }
   #spotlight.show{ opacity:1; transform:translate(-50%,-56%) scale(1); }
   #spotlight .sp-name{
     font-family:'Fraunces', serif; font-weight:600; font-style:italic; font-size:clamp(24px,4vw,40px);
-    color:#eef0f4; text-shadow:0 4px 24px rgba(0,0,0,0.6);
+    color:#fff; text-shadow:0 2px 10px rgba(0,0,0,0.95), 0 0 34px rgba(0,0,0,0.8);
   }
   #spotlight .sp-sector{
     margin-top:6px; font-size:11px; letter-spacing:.12em; text-transform:uppercase; font-weight:600;
-    text-shadow:0 2px 12px rgba(0,0,0,0.6);
+    text-shadow:0 1px 8px rgba(0,0,0,0.95), 0 0 20px rgba(0,0,0,0.85);
   }
   #spotlight .sp-meta{
-    margin-top:8px; font-size:12px; letter-spacing:.04em; color:#c3c8d0;
-    text-shadow:0 2px 12px rgba(0,0,0,0.6);
+    margin-top:8px; font-size:12px; letter-spacing:.04em; color:#e4e8ee;
+    text-shadow:0 1px 8px rgba(0,0,0,0.95), 0 0 20px rgba(0,0,0,0.85);
   }
-  #spotlight .sp-meta b{ color:#f0c866; }
+  #spotlight .sp-meta b{ color:#ffd479; }
 
   .globe-tip{
     font-family:'IBM Plex Mono', monospace; background:#0c0e12; color:#eef0f4;
     border-radius:2px; padding:7px 10px; font-size:11.5px; box-shadow:0 8px 20px rgba(0,0,0,0.55);
     pointer-events:none;
   }
-  .globe-tip .t-country{ font-family:'Fraunces', serif; font-weight:600; font-size:13px; }
+  .globe-tip .t-country{ font-family:'Fraunces', serif; font-weight:600; font-size:13px; margin-bottom:4px; }
   .globe-tip .t-sub{ color:#8b96a5; font-size:10px; margin-top:2px; }
+  .globe-tip .t-row{ display:flex; align-items:center; gap:6px; font-size:10.5px; color:#c3c8d0; margin-top:3px; }
+  .globe-tip .t-row b{ margin-left:auto; padding-left:10px; color:#eef0f4; }
+  .globe-tip .t-sw{ width:6px; height:6px; border-radius:50%; flex:none; }
 
   #panel{
     position:absolute; top:0; right:0; height:100%; width:340px; max-width:88vw; z-index:600;
@@ -102,11 +118,46 @@
   #panel .person .dot2{ width:6px; height:6px; border-radius:50%; flex:none; }
 
   @media (max-width: 640px){
-    header{ left:16px; top:16px; }
-    #modeSwitch{ right:16px; top:16px; }
-    #footer{ left:16px; right:16px; bottom:16px; flex-direction:column; align-items:flex-start; gap:10px; }
+    header{ left:calc(16px + env(safe-area-inset-left)); top:calc(14px + env(safe-area-inset-top)); }
+    header .hint{ display:none; }  /* the mode switch already says what to do */
+    #modeSwitch{ right:calc(16px + env(safe-area-inset-right)); top:calc(14px + env(safe-area-inset-top)); }
+    #modeSwitch button{ padding:8px 12px; }
+    #footer{
+      left:calc(16px + env(safe-area-inset-left)); right:calc(16px + env(safe-area-inset-right));
+      bottom:calc(14px + env(safe-area-inset-bottom));
+      flex-direction:column; align-items:flex-start; gap:8px;
+    }
+    #legend{ gap:6px 14px; font-size:9.5px; }
+    #spotlight{ padding:26px 24px; width:88vw; }
     #stats{ text-align:left; }
-    #panel{ width:100vw; }
+    #stats b{ font-size:15px; }
+    /* The right-hand sidebar is a laptop layout. On a phone the roster slides up
+       from the bottom instead, where a thumb can reach it and the names get the
+       full screen width. */
+    #panel{
+      top:auto; bottom:0; left:0; right:0;
+      width:100%; max-width:none; height:auto; max-height:70vh; max-height:70dvh;
+      border-left:none; border-top:1px solid rgba(238,240,244,0.12);
+      border-radius:16px 16px 0 0;
+      box-shadow:0 -18px 44px rgba(0,0,0,0.65);
+      transform:translateY(100%);
+      padding:20px 18px calc(24px + env(safe-area-inset-bottom)) 18px;
+      overscroll-behavior:contain;
+    }
+    #panel.open{ transform:translateY(0); }
+    /* grab-handle affordance, so the sheet reads as a sheet */
+    #panel::before{
+      content:''; position:sticky; top:0; display:block;
+      width:36px; height:4px; margin:-6px auto 12px auto;
+      border-radius:2px; background:rgba(238,240,244,0.22);
+    }
+    #panel .close{ top:16px; right:14px; font-size:24px; }
+    #panel h3{ font-size:20px; }
+    #panel .person{ padding:12px 0; }
+    #panel .person .p-name{ font-size:15px; }
+    /* the legend would otherwise sit behind a partly-filled sheet */
+    body.sheet-open #footer{ opacity:0; }
+    #footer{ transition:opacity .2s ease; }
   }
 </style>
 </head>
@@ -226,11 +277,44 @@ Object.entries(byCohort).forEach(([cg, pts]) => {
   });
 });
 
-const pointsData = ALL_DATA.map(d => ({
-  lat: d.lat, lng: d.lng, country: d.country, count: d.count,
-  cohorts: d.cohorts, people: d.people,
-  color: COHORT_COLORS[dominant(d.cohorts)] || '#999'
-}));
+// Many locations host more than one cohort, and colouring the dot by the dominant
+// group alone hid that. Keep the main dot on the location and fan a smaller
+// satellite around it for every additional cohort, so a mixed site reads as a
+// multi-coloured cluster even at the default zoom. Nested rings were tried first
+// and lost: four rings inside a ~6px dot are invisible until you zoom right in.
+const DOT_RADIUS = 0.62;   // main dot, unchanged from the single-cohort look
+const SAT_RADIUS = 0.38;   // satellite dot for each additional cohort
+const SAT_OFFSET = 1.25;   // close enough that the fan reads as one cluster
+// Flat discs, not extruded pucks: just enough lift to clear the surface, with the
+// main dot above its satellites so overlaps don't z-fight into pinwheels.
+const DOT_LIFT = 0.0040;
+const SAT_LIFT = 0.0024;
+
+function makePoint(d, cohort, lat, lng, radius, altitude){
+  return {
+    lat, lng, radius, altitude, cohort,
+    country: d.country, count: d.count, cohorts: d.cohorts, people: d.people,
+    color: COHORT_COLORS[cohort] || COHORT_COLORS.Other
+  };
+}
+
+const pointsData = [];
+ALL_DATA.forEach(d => {
+  const main = dominant(d.cohorts);
+  pointsData.push(makePoint(d, main, d.lat, d.lng, DOT_RADIUS, DOT_LIFT));
+
+  const others = Object.keys(d.cohorts)
+    .filter(c => c !== main)
+    .sort((a, b) => d.cohorts[b] - d.cohorts[a]);
+  others.forEach((cohort, i) => {
+    // spread evenly around the main dot, starting above it
+    const angle = (i / others.length) * 2 * Math.PI - Math.PI / 2;
+    const dLat = SAT_OFFSET * Math.sin(angle);
+    // longitude degrees shrink toward the poles, so widen to keep the fan circular
+    const dLng = SAT_OFFSET * Math.cos(angle) / Math.max(0.25, Math.cos(d.lat * Math.PI / 180));
+    pointsData.push(makePoint(d, cohort, d.lat + dLat, d.lng + dLng, SAT_RADIUS, SAT_LIFT));
+  });
+});
 
 // flat list of every individual fellow, for the Watch-mode spotlight cycle
 const flatPeople = [];
@@ -251,7 +335,16 @@ shuffle(flatPeople);
 
 const panel = document.getElementById('panel');
 const panelBody = document.getElementById('panelBody');
-document.getElementById('panelClose').addEventListener('click', () => panel.classList.remove('open'));
+
+// On a phone the panel is a bottom sheet, so it covers the footer while open —
+// the body class is what the stylesheet hangs that on.
+function setPanelOpen(open){
+  panel.classList.toggle('open', open);
+  document.body.classList.toggle('sheet-open', open);
+  if (!open) panel.scrollTop = 0;
+}
+
+document.getElementById('panelClose').addEventListener('click', () => setPanelOpen(false));
 
 function openPanel(d){
   const peopleSorted = d.people.slice().sort((a,b) => (b.lead - a.lead));
@@ -273,12 +366,16 @@ function openPanel(d){
     <h3>${d.country}</h3>
     ${rosterHtml}
   `;
-  panel.classList.add('open');
+  setPanelOpen(true);
 }
+
+const IMG_BASE = 'https://unpkg.com/three-globe/example/img/';
+const EARTH_IMG = IMG_BASE + 'earth-blue-marble.jpg';
+const WATER_MASK = IMG_BASE + 'earth-water.png';  // white over sea, black over land
 
 const globe = Globe()
   (document.getElementById('globeViz'))
-  .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-night.jpg')
+  .globeImageUrl(EARTH_IMG)
   .bumpImageUrl('https://unpkg.com/three-globe/example/img/earth-topology.png')
   .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
   .atmosphereColor('#a9c3ff')
@@ -286,14 +383,18 @@ const globe = Globe()
   .pointsData(pointsData)
   .pointLat('lat').pointLng('lng')
   .pointColor('color')
-  .pointAltitude(0.012)
-  .pointRadius(0.62)
-  .pointResolution(16)
+  .pointAltitude('altitude')
+  .pointRadius('radius')
+  .pointResolution(24)
   .pointLabel(d => {
-    const summary = Object.entries(d.cohorts).sort((a,b)=>b[1]-a[1]).map(([k,v]) => `${k} ${v}`).join(' · ');
-    return `<div class="globe-tip"><div class="t-country">${d.country} · ${d.count}</div><div class="t-sub">${summary}</div></div>`;
+    // one swatched row per cohort, so the tooltip spells out what the rings mean
+    const rows = Object.entries(d.cohorts).sort((a,b)=>b[1]-a[1]).map(([k,v]) =>
+      `<div class="t-row"><span class="t-sw" style="background:${COHORT_COLORS[k] || COHORT_COLORS.Other}"></span>${k}<b>${v}</b></div>`
+    ).join('');
+    return `<div class="globe-tip"><div class="t-country">${d.country} · ${d.count}</div>${rows}</div>`;
   })
   .onPointClick(d => { if (mode === 'interact') openPanel(d); })
+  .onGlobeClick(() => { if (mode === 'interact') setPanelOpen(false); })
   .onPointHover(d => {
     document.getElementById('globeViz').style.cursor = (mode === 'interact' && d) ? 'pointer' : 'grab';
   })
@@ -317,13 +418,116 @@ const globe = Globe()
   .width(window.innerWidth)
   .height(window.innerHeight);
 
+// ---------- keep the whole globe in frame ----------
+// The camera's vertical field of view is fixed, so on a narrow (portrait phone)
+// viewport the horizontal FOV shrinks and the globe gets clipped at the sides.
+// Work out how far back the camera has to sit for the tighter axis to fit.
+const GLOBE_RADIUS = 100;   // three-globe's internal globe radius
+const FIT_MARGIN = 1.1;     // headroom for the atmosphere glow and screen chrome
+
+function fitAltitude(){
+  const cam = globe.camera();
+  const halfV = (cam.fov / 2) * Math.PI / 180;
+  const halfH = Math.atan(Math.tan(halfV) * (cam.aspect || 1));
+  return FIT_MARGIN / Math.sin(Math.min(halfV, halfH)) - 1;
+}
+
+// Altitude the watch-mode fly-to uses: the framing we want, but never so close
+// that a narrow screen crops the globe.
+const watchAltitude = () => Math.max(1.9, fitAltitude());
+
+// Only auto-frame while the app owns the camera. Once the viewer is zooming and
+// dragging in Interact mode, a resize (phone rotating, mobile URL bar sliding away)
+// must not yank their view back out.
+let autoFrame = true;
+
+function reframeOnce(ms = 0){
+  const pov = globe.pointOfView();
+  const min = fitAltitude();
+  if (pov.altitude < min) globe.pointOfView({ altitude: min }, ms);
+}
+
+function reframe(ms = 0){
+  if (autoFrame) reframeOnce(ms);
+}
+
+globe.width(window.innerWidth).height(window.innerHeight);
+reframe();
+
 window.addEventListener('resize', () => {
   globe.width(window.innerWidth).height(window.innerHeight);
+  reframe();
 });
 
-document.getElementById('legend').innerHTML = Object.entries(COHORT_COLORS).filter(([k])=>k!=='Other').map(([k,c]) =>
-  `<div class="item"><span class="sw" style="background:${c}; color:${c};"></span>${k}</div>`
-).join('');
+// ---------- globe exposure ----------
+// Light the surface by its own colours (emissiveMap) so there's no pitch-black
+// night side, and ease the exposure up as the camera drops toward the surface —
+// close-ups need more light than the orbital view does.
+const globeMat = globe.globeMaterial();
+const FAR_ALT = 2.5, NEAR_ALT = 0.7;      // altitude range the ramp spans
+const LIFT_FAR = 0.55, LIFT_NEAR = 0.75;  // emissive strength at each end
+globeMat.emissive.set('#ffffff');
+
+function applyExposure(altitude){
+  const t = Math.min(1, Math.max(0, (FAR_ALT - altitude) / (FAR_ALT - NEAR_ALT)));
+  globeMat.emissiveIntensity = LIFT_FAR + (LIFT_NEAR - LIFT_FAR) * t;
+}
+applyExposure(globe.pointOfView().altitude);
+globe.onZoom(({ altitude }) => applyExposure(altitude));
+
+// ---------- ocean lift ----------
+// Blue-marble's oceans are close to black. Screen a dark tint over them through
+// the water mask so the sea reads as deep water rather than a void; `screen`
+// (not additive) keeps the bathymetry detail that makes it look like real water.
+const OCEAN_TINT = '#0d2138';  // darker = deeper ocean
+
+const loadImage = src => new Promise((res, rej) => {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => res(img);
+  img.onerror = () => rej(new Error('could not load ' + src));
+  img.src = src;
+});
+
+(async () => {
+  const [earth, water] = await Promise.all([loadImage(EARTH_IMG), loadImage(WATER_MASK)]);
+  const W = earth.width, H = earth.height;
+
+  // mask is white over sea, so multiplying it by the tint leaves land black
+  const tint = document.createElement('canvas');
+  tint.width = W; tint.height = H;
+  const tctx = tint.getContext('2d');
+  tctx.drawImage(water, 0, 0, W, H);
+  tctx.globalCompositeOperation = 'multiply';
+  tctx.fillStyle = OCEAN_TINT;
+  tctx.fillRect(0, 0, W, H);
+
+  const surface = document.createElement('canvas');
+  surface.width = W; surface.height = H;
+  const sctx = surface.getContext('2d');
+  sctx.drawImage(earth, 0, 0);
+  sctx.globalCompositeOperation = 'screen';
+  sctx.drawImage(tint, 0, 0);
+
+  // wait for three-globe's own texture load to land, or it overwrites our canvas
+  await new Promise(res => {
+    const loaded = () => globeMat.map && globeMat.map.image && globeMat.map.image.width;
+    if (loaded()) return res();
+    const poll = setInterval(() => { if (loaded()) { clearInterval(poll); res(); } }, 80);
+  });
+
+  globeMat.map.image = surface;
+  globeMat.map.needsUpdate = true;
+  globeMat.emissiveMap = globeMat.map;
+  globeMat.needsUpdate = true;
+})().catch(err => console.warn('ocean lift skipped, using plain texture:', err));
+
+const mixedSites = ALL_DATA.filter(d => Object.keys(d.cohorts).length > 1).length;
+document.getElementById('legend').innerHTML =
+  Object.entries(COHORT_COLORS).filter(([k])=>k!=='Other').map(([k,c]) =>
+    `<div class="item"><span class="sw" style="background:${c}; color:${c};"></span>${k}</div>`
+  ).join('') +
+  `<div class="item note"><span class="sw-stack"><i></i><i></i></span>${mixedSites} locations host more than one group</div>`;
 
 const totalPeople = ALL_DATA.reduce((a,b) => a + b.count, 0);
 document.getElementById('stats').innerHTML =
@@ -380,7 +584,7 @@ function revealPerson(p){
   spMetaEl.innerHTML = `<b>${p.country}</b> &nbsp;·&nbsp; ${langPart}${p.technology}`;
   spotlightEl.classList.add('show');
   globe.ringsData([{ lat: p.lat, lng: p.lng }]);
-  globe.pointOfView({ lat: p.lat, lng: p.lng, altitude: 1.9 }, 1800);
+  globe.pointOfView({ lat: p.lat, lng: p.lng, altitude: watchAltitude() }, 1800);
 
   holdStartedAt = performance.now();
   scheduleAdvance();
@@ -425,10 +629,11 @@ document.addEventListener('visibilitychange', () => {
 
 function startWatch(){
   mode = 'watch';
+  autoFrame = true;
   btnAmbient.classList.add('active');
   btnInteract.classList.remove('active');
   hintText.textContent = 'Watching · switch to Interact to spin and click';
-  panel.classList.remove('open');
+  setPanelOpen(false);
 
   globe.controls().autoRotate = false; // camera is driven by spotlight fly-to instead
   globe.controls().enabled = false;
@@ -440,6 +645,8 @@ function startWatch(){
 
 function startInteract(){
   mode = 'interact';
+  autoFrame = false;
+  reframeOnce();   // start from a fully-visible globe, then it's the viewer's to move
   btnInteract.classList.add('active');
   btnAmbient.classList.remove('active');
   hintText.textContent = 'Drag to spin · click a point for the roster';
