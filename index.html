@@ -269,7 +269,7 @@ function openPanel(d){
       </div>`;
   }).join('');
   panelBody.innerHTML = `
-    <div class="kicker">${d.count} fellow${d.count>1?'s':''}</div>
+    <div class="kicker">${d.count} associate${d.count>1?'s':''}</div>
     <h3>${d.country}</h3>
     ${rosterHtml}
   `;
@@ -327,7 +327,7 @@ document.getElementById('legend').innerHTML = Object.entries(COHORT_COLORS).filt
 
 const totalPeople = ALL_DATA.reduce((a,b) => a + b.count, 0);
 document.getElementById('stats').innerHTML =
-  `<b>${ALL_DATA.length}</b>locations &nbsp;·&nbsp; <b>${totalPeople}</b>fellows`;
+  `<b>${ALL_DATA.length}</b>locations &nbsp;·&nbsp; <b>${totalPeople}</b>associates`;
 
 // ---------- mode switching: Watch (ambient, no interaction) vs Interact ----------
 let mode = 'watch';
